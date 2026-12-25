@@ -76,12 +76,19 @@ Deno.serve(async (req:Request) => {
    const personality=String(body.personality??"").trim();
    const contribution=String(body.contribution??"").trim();
    const additional_notes=String(body.additional_notes??"").trim();
+   const password=String(body.password??"");
    if(full_name.length<2||full_name.length>120||!validEmail(email)||email.length>254||
+      password.length<12||password.length>128||
       reason.length<20||reason.length>2000||personality.length<10||personality.length>1200||
-      contribution.length<10||contribution.length>1200||additional_notes.length>2000) return json({error:"Please check the required fields and their lengths."},400);
-   const {error}=await admin.from("applications").insert({full_name,email,reason,personality,contribution,additional_notes});
-   if(error?.code==="23505") return json({error:"A proposal for this email is already being reviewed."},409);
-   if(error) return json({error:"We could not submit your proposal. Please try again later."},500);
+      contribution.length<10||contribution.length>1200||additional_notes.length>2000) return json({error:"Please check the required fields. Passwords must be 12–128 characters."},400);
+   const {data:authResult,error:authCreateError}=await admin.auth.admin.createUser({email,password,email_confirm:false,user_metadata:{display_name:full_name}});
+   if(authCreateError||!authResult.user) return json({error:authCreateError?.message?.includes("already been registered")?"An account already exists for this email. Please contact the leader.": "Could not create your pending account. Check the email address and try again."},409);
+   const {error}=await admin.from("applications").insert({full_name,email,reason,personality,contribution,additional_notes,auth_user_id:authResult.user.id});
+   if(error){
+     await admin.auth.admin.deleteUser(authResult.user.id);
+     if(error.code==="23505") return json({error:"A proposal for this email is already being reviewed."},409);
+     return json({error:"We could not submit your proposal. Please try again later."},500);
+   }
    return json({ok:true});
  }
  if(action==="complete_invitation") {
@@ -115,32 +122,21 @@ Deno.serve(async (req:Request) => {
    if(decision==="reject") {
      const {error}=await admin.from("applications").update({status:"rejected",reviewed_by:user.id,reviewed_at:new Date().toISOString()}).eq("id",id).eq("status","pending");
      if(error) return json({error:"Could not reject proposal"},500);
+     if(application.auth_user_id) await admin.auth.admin.deleteUser(application.auth_user_id);
      await audit(user.id,"application.rejected","application",id,{email:application.email});
      return json({ok:true});
    }
-   const {data:updated,error:updateError}=await admin.from("applications").update({status:"accepted",reviewed_by:user.id,reviewed_at:new Date().toISOString()}).eq("id",id).eq("status","pending").select().maybeSingle();
-   if(updateError) return json({error:"Could not accept proposal"},500);
-   if(!updated && application.status!=="accepted") return json({error:"Proposal has already been reviewed"},409);
-   let {data:invitation}=await admin.from("invitations").select("*").eq("application_id",id).maybeSingle();
-   if(invitation?.status==="pending" && invitation.auth_invitation_id) return json({ok:true,delivery:"already-sent"});
-   if(invitation?.status==="accepted") return json({ok:true,delivery:"already-accepted"});
-   if(!invitation) {
-     const {data:created,error}=await admin.from("invitations").insert({
-       email:application.email,invited_by:user.id,application_id:id,
-       status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()
-     }).select().single();
-     if(error) return json({error:"Accepted, but invitation record could not be created. Retry from invitations."},500);
-     invitation=created;
-   }
-   const delivery=await deliverMemberCredentials(application.email,application.full_name,invitation.id,invitation.auth_invitation_id);
-   if(!delivery.ok){
-     await admin.from("invitations").update({status:"delivery_failed"}).eq("id",invitation.id);
-     await audit(user.id,"invitation.delivery_failed","invitation",invitation.id,{message:delivery.error});
-     return json({ok:true,delivery:"failed",message:"The decision is saved, but the login email could not be sent: "+delivery.error});
-   }
-   await admin.from("invitations").update({status:"pending",auth_invitation_id:delivery.userId,expires_at:new Date(Date.now()+24*60*60*1000).toISOString()}).eq("id",invitation.id);
-   await audit(user.id,"application.accepted","application",id,{invitation_id:invitation.id,delivery:"resend"});
-   return json({ok:true,delivery:"sent"});
+   if(!application.auth_user_id) return json({error:"This proposal predates password registration. Ask the applicant to submit a new proposal with a password."},409);
+   const {data:authUpdate,error:authUpdateError}=await admin.auth.admin.updateUserById(application.auth_user_id,{email_confirm:true,app_metadata:{membership_approved:true}});
+   if(authUpdateError||!authUpdate.user) return json({error:"Could not activate the applicant's sign-in account."},500);
+   const {error:memberError}=await admin.from("memberships").upsert({user_id:application.auth_user_id,role:"member",status:"active",joined_at:new Date().toISOString(),deactivated_at:null},{onConflict:"user_id"});
+   if(memberError) return json({error:"Account verified, but membership activation failed. Retry approval."},500);
+   const {error:profileError}=await admin.from("profiles").upsert({id:application.auth_user_id,display_name:application.full_name},{onConflict:"id"});
+   if(profileError) return json({error:"Membership activated, but profile creation failed. Contact the leader."},500);
+   const {error:updateError}=await admin.from("applications").update({status:"accepted",reviewed_by:user.id,reviewed_at:new Date().toISOString()}).eq("id",id).eq("status","pending");
+   if(updateError) return json({error:"Membership activated, but proposal status could not be updated."},500);
+   await audit(user.id,"application.accepted","application",id,{user_id:application.auth_user_id,delivery:"no-email-password-set-at-application"});
+   return json({ok:true,delivery:"not-required",message:"Approved. The applicant can now sign in with the password they chose."});
  }
  if(action==="create_invitation") {
    const email=String(body.email??"").trim().toLowerCase();
