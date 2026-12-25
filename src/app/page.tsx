@@ -3,7 +3,7 @@ import { ArrowUpRight, LockKeyhole, Shield } from "lucide-react";
 
 export default function HomePage() {
   return (
-    <main className="site-shell flex min-h-svh flex-col">
+    <main className="site-shell home-shell flex min-h-svh flex-col">
       <div className="hero-architecture" aria-hidden="true" />
       <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-7 md:px-12">
         <Link href="/" aria-label="The Inner Circle home" className="font-decorative text-[11px] tracking-[.24em] text-[#c4a77b]">
