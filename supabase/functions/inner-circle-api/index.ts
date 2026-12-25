@@ -1,0 +1,235 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.90.0";
+
+// The API authenticates and authorizes every privileged action itself.
+// Wildcard CORS is safe here (no cookies/credentials are allowed) and avoids
+// stale deployment-specific origins breaking preview and production forms.
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "86400",
+  "Vary": "Origin"
+};
+const json = (body: unknown, status=200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type":"application/json", "Cache-Control":"no-store" } });
+const url = Deno.env.get("SUPABASE_URL")!;
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const admin = createClient(url, serviceKey, { auth: { persistSession:false, autoRefreshToken:false } });
+const validEmail = (value:string) => { const parts=value.split("@"); return parts.length===2 && parts[0].length>0 && parts[1].includes(".") && !parts[1].startsWith(".") && !parts[1].endsWith(".") && !Array.from(value).some(c=>c.charCodeAt(0)<=32); };
+async function audit(actor:string,action:string,target_type:string,target_id:string,metadata:Record<string,unknown>={}) { await admin.from("admin_audit_log").insert({actor_id:actor,action,target_type,target_id,metadata}); }
+const digest = async (value:string) => {
+ const bytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+ return Array.from(new Uint8Array(bytes)).map(b=>b.toString(16).padStart(2,"0")).join("");
+};
+async function leaderFrom(req:Request) {
+ const auth = req.headers.get("Authorization") ?? "";
+ const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+ if (!token) return null;
+ const { data:{user}, error } = await admin.auth.getUser(token);
+ if (error || !user) return null;
+ const { data:membership } = await admin.from("memberships").select("role,status").eq("user_id",user.id).maybeSingle();
+ if (!membership || membership.status!=="active" || membership.role!=="leader") return null;
+ return user;
+}
+Deno.serve(async (req:Request) => {
+ if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
+ if(req.method!=="POST") return json({error:"Method not allowed"},405);
+ let body:Record<string,unknown>;
+ try { body=await req.json(); } catch { return json({error:"Invalid JSON"},400); }
+ const action=String(body.action??"");
+ if(action==="submit_application") {
+   const forwarded=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+   const email=String(body.email??"").trim().toLowerCase();
+   const fingerprint=await digest(forwarded+"|"+email);
+   const {data:allowed,error:limitError}=await admin.rpc("consume_application_rate_limit",{p_fingerprint:fingerprint});
+   if(limitError) return json({error:"Submission service unavailable"},503);
+   if(!allowed) return json({error:"Too many proposals from this connection. Please try again later."},429);
+   const full_name=String(body.full_name??"").trim();
+   const reason=String(body.reason??"").trim();
+   const personality=String(body.personality??"").trim();
+   const contribution=String(body.contribution??"").trim();
+   const additional_notes=String(body.additional_notes??"").trim();
+   if(full_name.length<2||full_name.length>120||!validEmail(email)||email.length>254||
+      reason.length<20||reason.length>2000||personality.length<10||personality.length>1200||
+      contribution.length<10||contribution.length>1200||additional_notes.length>2000) return json({error:"Please check the required fields and their lengths."},400);
+   const {error}=await admin.from("applications").insert({full_name,email,reason,personality,contribution,additional_notes});
+   if(error?.code==="23505") return json({error:"A proposal for this email is already being reviewed."},409);
+   if(error) return json({error:"We could not submit your proposal. Please try again later."},500);
+   return json({ok:true});
+ }
+ if(action==="complete_invitation") {
+   const auth=req.headers.get("Authorization")??"";
+   const token=auth.startsWith("Bearer ")?auth.slice(7):"";
+   const {data:{user},error}=await admin.auth.getUser(token);
+   if(error||!user) return json({error:"Sign in through the invitation link first"},401);
+   const invitationId=String(body.invitation_id??user.user_metadata?.inner_circle_invitation_id??"");
+   const {data:invitation}=await admin.from("invitations").select("*").eq("id",invitationId).maybeSingle();
+   if(!invitation||invitation.email!==user.email||invitation.status!=="pending"||new Date(invitation.expires_at)<new Date()) return json({error:"This invitation is invalid or expired"},403);
+   const {error:memberError}=await admin.from("memberships").upsert({user_id:user.id,role:"member",status:"active",joined_at:new Date().toISOString(),deactivated_at:null},{onConflict:"user_id",ignoreDuplicates:true});
+   if(memberError) return json({error:"Could not activate membership"},500);
+   await admin.from("invitations").update({status:"accepted",accepted_at:new Date().toISOString()}).eq("id",invitation.id);
+   await audit(user.id,"invitation.accepted","invitation",invitation.id,{});
+   return json({ok:true});
+ }
+ const user=await leaderFrom(req);
+ if(!user) return json({error:"Unauthorized"},401);
+
+ if(action==="list_applications") {
+   const {data,error}=await admin.from("applications").select("*").order("created_at",{ascending:false}).limit(200);
+   if(error) return json({error:"Could not load proposals"},500);
+   return json({applications:data});
+ }
+ if(action==="review_application") {
+   const id=String(body.application_id??"");
+   const decision=String(body.decision??"");
+   if(!id||!["accept","reject"].includes(decision)) return json({error:"Invalid review request"},400);
+   const {data:application,error:readError}=await admin.from("applications").select("*").eq("id",id).maybeSingle();
+   if(readError||!application) return json({error:"Proposal not found"},404);
+   if(decision==="reject") {
+     const {error}=await admin.from("applications").update({status:"rejected",reviewed_by:user.id,reviewed_at:new Date().toISOString()}).eq("id",id).eq("status","pending");
+     if(error) return json({error:"Could not reject proposal"},500);
+     await audit(user.id,"application.rejected","application",id,{email:application.email});
+     return json({ok:true});
+   }
+   const {data:updated,error:updateError}=await admin.from("applications").update({status:"accepted",reviewed_by:user.id,reviewed_at:new Date().toISOString()}).eq("id",id).eq("status","pending").select().maybeSingle();
+   if(updateError) return json({error:"Could not accept proposal"},500);
+   if(!updated && application.status!=="accepted") return json({error:"Proposal has already been reviewed"},409);
+   let {data:invitation}=await admin.from("invitations").select("*").eq("application_id",id).maybeSingle();
+   if(invitation?.status==="pending" && invitation.auth_invitation_id) return json({ok:true,delivery:"already-sent"});
+   if(invitation?.status==="accepted") return json({ok:true,delivery:"already-accepted"});
+   if(!invitation) {
+     const {data:created,error}=await admin.from("invitations").insert({
+       email:application.email,invited_by:user.id,application_id:id,
+       status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()
+     }).select().single();
+     if(error) return json({error:"Accepted, but invitation record could not be created. Retry from invitations."},500);
+     invitation=created;
+   }
+   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-amber.vercel.app";
+   if(!siteUrl) return json({error:"Accepted, but invitation email is not configured yet."},503);
+   const {data:inviteData,error:inviteError}=await admin.auth.admin.inviteUserByEmail(application.email,{
+     redirectTo:siteUrl+"/invite/accept",
+     data:{display_name:application.full_name,inner_circle_invitation_id:invitation.id}
+   });
+   if(inviteError) {
+     await admin.from("invitations").update({status:"delivery_failed"}).eq("id",invitation.id);
+     await audit(user.id,"invitation.delivery_failed","invitation",invitation.id,{message:inviteError.message});
+     return json({ok:true,delivery:"failed",message:"The decision is saved. Invitation delivery failed and can be retried."});
+   }
+   await admin.from("invitations").update({status:"pending",auth_invitation_id:inviteData.user.id}).eq("id",invitation.id);
+   await audit(user.id,"application.accepted","application",id,{invitation_id:invitation.id});
+   return json({ok:true,delivery:"sent"});
+ }
+ if(action==="create_invitation") {
+   const email=String(body.email??"").trim().toLowerCase();
+   const display_name=String(body.display_name??"").trim();
+   if(!validEmail(email)||email.length>254||display_name.length<2||display_name.length>80) return json({error:"Enter a valid email and display name"},400);
+   const {data:existing}=await admin.from("invitations").select("id,status").eq("email",email).in("status",["pending","delivery_failed"]).maybeSingle();
+   if(existing) return json({error:"An invitation for this address is already pending or needs retry."},409);
+   const {data:invitation,error:createError}=await admin.from("invitations").insert({email,invited_by:user.id,status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).select().single();
+   if(createError||!invitation) return json({error:"Could not create invitation record"},500);
+   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-amber.vercel.app";
+   const {data,error}=await admin.auth.admin.inviteUserByEmail(email,{redirectTo:siteUrl+"/invite/accept",data:{display_name,inner_circle_invitation_id:invitation.id}});
+   if(error) {
+     await admin.from("invitations").update({status:"delivery_failed"}).eq("id",invitation.id);
+     await audit(user.id,"invitation.delivery_failed","invitation",invitation.id,{message:error.message});
+     return json({ok:true,delivery:"failed",message:"Invitation record saved, but email delivery failed. Retry it from the invitation register."});
+   }
+   await admin.from("invitations").update({auth_invitation_id:data.user.id}).eq("id",invitation.id);
+   await audit(user.id,"invitation.created","invitation",invitation.id,{});
+   return json({ok:true,delivery:"sent"});
+ }
+ if(action==="retry_invitation") {
+   const id=String(body.invitation_id??"");
+   const {data:invitation}=await admin.from("invitations").select("*,applications(full_name)").eq("id",id).maybeSingle();
+   if(!invitation||!["delivery_failed","pending"].includes(invitation.status)) return json({error:"Invitation cannot be retried"},404);
+   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-amber.vercel.app";
+   if(!siteUrl) return json({error:"Site URL is not configured"},503);
+   await admin.from("invitations").update({status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).eq("id",id);
+   const {data,error}=await admin.auth.admin.inviteUserByEmail(invitation.email,{
+     redirectTo:siteUrl+"/invite/accept",
+     data:{display_name:invitation.applications?.full_name??"Member",inner_circle_invitation_id:id}
+   });
+   if(error) { await admin.from("invitations").update({status:"delivery_failed"}).eq("id",id); return json({error:"Invitation could not be sent. It remains retryable."},503); }
+   await admin.from("invitations").update({status:"pending",auth_invitation_id:data.user.id,expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).eq("id",id);
+   return json({ok:true,delivery:"sent"});
+ }
+ if(action==="list_invitations") {
+   const {data,error}=await admin.from("invitations").select("*,applications(full_name)").order("created_at",{ascending:false}).limit(200);
+   if(error) return json({error:"Could not load invitations"},500);
+   return json({invitations:data});
+ }
+ if(action==="list_members") {
+   const {data,error}=await admin.from("memberships").select("id,user_id,role,status,joined_at,deactivated_at,profiles(display_name,codename,avatar_path,bio,personality,quote)").order("joined_at",{ascending:true});
+   if(error) return json({error:"Could not load members"},500);
+   return json({members:data});
+ }
+ if(action==="set_membership_status") {
+   const userId=String(body.user_id??"");
+   const status=String(body.status??"");
+   if(!userId||!["active","inactive"].includes(status)||userId===user.id) return json({error:"Invalid membership change"},400);
+   const {data:target}=await admin.from("memberships").select("role,status").eq("user_id",userId).maybeSingle();
+   if(!target) return json({error:"Member not found"},404);
+   if(target.role==="leader") return json({error:"Leader membership cannot be changed here"},403);
+   const {error}=await admin.from("memberships").update({status,deactivated_at:status==="inactive"?new Date().toISOString():null}).eq("user_id",userId);
+   if(error) return json({error:"Could not update membership"},500);
+   await audit(user.id,"membership."+status,"membership",userId,{});
+   return json({ok:true});
+ }
+ if(action==="update_member_role") {
+   const userId=String(body.user_id??"");
+   const role=String(body.role??"");
+   if(!userId||!["member","leader"].includes(role)||userId===user.id) return json({error:"Invalid role change"},400);
+   return json({error:"Leader role transfer is disabled. This site supports one fixed leader identity."},403);
+ }
+ if(action==="admin_update_profile") {
+   const userId=String(body.user_id??"");
+   const display_name=String(body.display_name??"").trim();
+   const codename=String(body.codename??"").trim();
+   const bio=String(body.bio??"").trim();
+   const personality=String(body.personality??"").trim();
+   const quote=String(body.quote??"").trim();
+   if(!userId||display_name.length<1||display_name.length>80||codename.length>40||bio.length>1200||personality.length>800||quote.length>240) return json({error:"Profile fields are invalid"},400);
+   const {data:target}=await admin.from("memberships").select("role").eq("user_id",userId).maybeSingle();
+   if(!target||target.role==="leader") return json({error:"This profile cannot be edited here"},403);
+   const {error}=await admin.from("profiles").update({display_name,codename:codename||null,bio,personality,quote}).eq("id",userId);
+   if(error) return json({error:"Could not update profile. Codename may already be in use."},400);
+   await audit(user.id,"profile.admin_updated","profile",userId,{});
+   return json({ok:true});
+ }
+ if(action==="list_moderation") {
+   const [{data:messages,error:messageError},{data:attachments,error:attachmentError}]=await Promise.all([
+     admin.from("messages").select("id,sender_id,content,created_at,deleted_at").order("created_at",{ascending:false}).limit(100),
+     admin.from("attachments").select("id,uploaded_by,file_name,mime_type,size_bytes,storage_path,created_at").order("created_at",{ascending:false}).limit(100)
+   ]);
+   if(messageError||attachmentError) return json({error:"Could not load moderation queue"},500);
+   return json({messages,attachments});
+ }
+ if(action==="moderate_message") {
+   const id=String(body.message_id??"");
+   const mode=String(body.mode??"");
+   if(!id||!["remove","restore"].includes(mode)) return json({error:"Invalid moderation request"},400);
+   const update=mode==="remove"?{deleted_at:new Date().toISOString(),content:"Message removed by leadership"}:{deleted_at:null};
+   const {error}=await admin.from("messages").update(update).eq("id",id);
+   if(error) return json({error:"Could not moderate message"},500);
+   await audit(user.id,"message."+mode,"message",id,{});
+   return json({ok:true});
+ }
+ if(action==="remove_attachment") {
+   const id=String(body.attachment_id??"");
+   const {data:attachment}=await admin.from("attachments").select("storage_path,file_name").eq("id",id).maybeSingle();
+   if(!attachment) return json({error:"File not found"},404);
+   const {error:storageError}=await admin.storage.from("inner-circle-private").remove([attachment.storage_path]);
+   if(storageError) return json({error:"Storage deletion failed"},500);
+   const {error}=await admin.from("attachments").delete().eq("id",id);
+   if(error) return json({error:"File metadata could not be removed"},500);
+   await audit(user.id,"attachment.removed","attachment",id,{file_name:attachment.file_name});
+   return json({ok:true});
+ }
+ if(action==="list_audit") {
+   const {data,error}=await admin.from("admin_audit_log").select("*").order("created_at",{ascending:false}).limit(200);
+   if(error) return json({error:"Could not load audit log"},500);
+   return json({events:data});
+ }
+ return json({error:"Unknown action"},400);
+});
