@@ -1,0 +1,8 @@
+import Link from "next/link";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export default async function MembersPage(){
+ const supabase=await createSupabaseServerClient();
+ const {data:members}=await supabase.from("memberships").select("user_id,role,joined_at,profiles(display_name,codename,bio,avatar_path)").eq("status","active").order("joined_at");
+ return <main className="mx-auto max-w-6xl px-5 py-12 md:px-8"><p className="eyebrow">The people</p><h1 className="font-blackletter mt-3 text-6xl text-[#e0d2bd]">The Circle.</h1><p className="mt-3 text-lg text-[#a99c8e]">A small company. A lasting record.</p><div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{(members??[]).map((m:any)=>{const p=Array.isArray(m.profiles)?m.profiles[0]:m.profiles;return <Link key={m.user_id} href={"/headquarters/members/"+m.user_id} className="border border-[#765238]/30 bg-[#0b0809]/80 p-6 hover:border-[#a5162b]/50"><div className="flex items-center gap-4"><div className="grid size-14 place-items-center rounded-full border border-[#927044]/50 bg-[#25070b] font-decorative text-xl text-[#c5a77a]">{(p?.display_name??"M").slice(0,1).toUpperCase()}</div><div><p className="font-decorative text-xl text-[#e0d2bd]">{p?.display_name??"Member"}</p><p className="font-cinzel mt-1 text-[9px] tracking-[.15em] text-[#a48650]">{m.role==="leader"?"THE LEADER":p?.codename??"MEMBER"}</p></div></div><p className="mt-5 line-clamp-3 text-base text-[#928477]">{p?.bio||"A member of the Inner Circle."}</p></Link>})}</div></main>;
+}
