@@ -81,7 +81,7 @@ Deno.serve(async (req:Request) => {
       password.length<12||password.length>128||
       reason.length<20||reason.length>2000||personality.length<10||personality.length>1200||
       contribution.length<10||contribution.length>1200||additional_notes.length>2000) return json({error:"Please check the required fields. Passwords must be 12–128 characters."},400);
-   const {data:authResult,error:authCreateError}=await admin.auth.admin.createUser({email,password,email_confirm:false,user_metadata:{display_name:full_name}});
+   const {data:authResult,error:authCreateError}=await admin.auth.admin.createUser({email,password,email_confirm:false,user_metadata:{display_name:full_name,inner_circle_pending_application:"true"}});
    if(authCreateError||!authResult.user) { const detail=String(authCreateError?.message??"").toLowerCase(); const duplicate=detail.includes("already")||detail.includes("registered")||detail.includes("exists")||authCreateError?.code==="user_already_exists"; console.error("pending account creation failed",{code:authCreateError?.code,status:authCreateError?.status,message:authCreateError?.message}); return json({error:duplicate?"An account already exists for this email. Sign in if it is already approved, or contact the leader if you previously submitted an application.":"Supabase could not create this account. Check the email address and password, then try again. If it continues, contact the leader."},409); }
    const {error}=await admin.from("applications").insert({full_name,email,reason,personality,contribution,additional_notes,auth_user_id:authResult.user.id});
    if(error){
