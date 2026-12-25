@@ -107,53 +107,37 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 
-/* Landing-page cinematic cathedral photography */
+/* Landing hero: direct background image on the page shell to avoid pseudo-element stacking issues. */
 .home-shell {
   isolation: isolate;
-  background:
-    radial-gradient(ellipse at 50% 42%, rgba(120, 13, 25, .32), transparent 48%),
-    linear-gradient(180deg, rgba(5,3,3,.58), rgba(5,3,3,.78) 52%, #050303 100%),
-    #050303;
-}
-.home-shell::after {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  inset: -22px;
-  pointer-events: none;
+  background-color: #050303;
   background-image:
-    linear-gradient(180deg, rgba(5,3,3,.48), rgba(5,3,3,.58) 42%, rgba(5,3,3,.86)),
-    linear-gradient(90deg, rgba(5,3,3,.55), transparent 32%, transparent 68%, rgba(5,3,3,.55)),
+    linear-gradient(180deg, rgba(5,3,3,.58) 0%, rgba(5,3,3,.42) 38%, rgba(5,3,3,.78) 72%, #050303 100%),
+    linear-gradient(90deg, rgba(5,3,3,.58), transparent 30%, transparent 70%, rgba(5,3,3,.58)),
     url("/images/inner-circle-hero.svg");
   background-position: center, center, center 44%;
-  background-size: cover;
-  filter: blur(5px) saturate(.78);
-  opacity: .82;
-  transform: scale(1.035);
+  background-size: cover, cover, cover;
+  background-repeat: no-repeat;
+  background-attachment: scroll;
 }
+.home-shell::after { content: none; }
 .home-shell .hero-architecture {
   width: min(100vw, 1180px);
   height: min(94vw, 1040px);
   top: 48%;
-  border: 1px solid rgba(146,112,68,.16);
-  background:
-    linear-gradient(180deg, rgba(5,3,3,.26), rgba(5,3,3,.58)),
-    url("/images/inner-circle-hero.svg") center 48% / cover;
-  opacity: .32;
-  filter: blur(2px) saturate(.72);
-  mask-image: radial-gradient(ellipse at center, #000 26%, transparent 74%);
+  border: 1px solid rgba(146,112,68,.12);
+  background: radial-gradient(ellipse at center, rgba(120,13,25,.14), transparent 68%);
+  opacity: 1;
+  filter: none;
+  mask-image: none;
+  z-index: 0;
+  pointer-events: none;
 }
 .home-shell .hero-architecture::before,
-.home-shell .hero-architecture::after {
-  border-color: rgba(146,112,68,.18);
-}
+.home-shell .hero-architecture::after { border-color: rgba(146,112,68,.14); }
 .home-shell .seal {
   box-shadow: 0 0 70px rgba(120,13,25,.24), 0 0 0 12px rgba(5,3,3,.12), inset 0 0 25px rgba(146,112,68,.08);
 }
 @media (max-width: 640px) {
-  .home-shell::after { background-position: center, center, 50% center; opacity: .62; }
-  .home-shell .hero-architecture { width: 125vw; height: 125vw; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-shell::after, .home-shell .hero-architecture { filter: none; }
+  .home-shell { background-position: center, center, 50% center; }
 }
