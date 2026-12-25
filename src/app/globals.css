@@ -107,17 +107,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 
-/* Landing hero: direct background image on the page shell to avoid pseudo-element stacking issues. */
+/* Landing hero: restrained dark-red to crimson radial gradient; no external image dependency. */
 .home-shell {
   isolation: isolate;
-  background-color: #050303;
+  background-color: #050304;
   background-image:
-    linear-gradient(180deg, rgba(5,3,3,.58) 0%, rgba(5,3,3,.42) 38%, rgba(5,3,3,.78) 72%, #050303 100%),
-    linear-gradient(90deg, rgba(5,3,3,.58), transparent 30%, transparent 70%, rgba(5,3,3,.58)),
-    url("/images/inner-circle-hero.svg");
-  background-position: center, center, center 44%;
-  background-size: cover, cover, cover;
+    radial-gradient(ellipse 78% 68% at 50% 38%,
+      rgba(91, 7, 27, .72) 0%,
+      rgba(60, 4, 20, .58) 28%,
+      rgba(42, 4, 14, .72) 58%,
+      rgba(12, 4, 7, .96) 100%),
+    linear-gradient(180deg, #090507 0%, #16060b 42%, #050304 100%);
   background-repeat: no-repeat;
+  background-size: cover;
   background-attachment: scroll;
 }
 .home-shell::after { content: none; }
@@ -125,19 +127,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   width: min(100vw, 1180px);
   height: min(94vw, 1040px);
   top: 48%;
-  border: 1px solid rgba(146,112,68,.12);
-  background: radial-gradient(ellipse at center, rgba(120,13,25,.14), transparent 68%);
-  opacity: 1;
+  border: 1px solid rgba(146,112,68,.09);
+  background: radial-gradient(ellipse at center, rgba(120,13,25,.10), transparent 68%);
+  opacity: .72;
   filter: none;
   mask-image: none;
   z-index: 0;
   pointer-events: none;
 }
 .home-shell .hero-architecture::before,
-.home-shell .hero-architecture::after { border-color: rgba(146,112,68,.14); }
+.home-shell .hero-architecture::after { border-color: rgba(146,112,68,.10); }
 .home-shell .seal {
-  box-shadow: 0 0 70px rgba(120,13,25,.24), 0 0 0 12px rgba(5,3,3,.12), inset 0 0 25px rgba(146,112,68,.08);
+  box-shadow: 0 0 54px rgba(120,13,25,.18), 0 0 0 12px rgba(5,3,3,.12), inset 0 0 25px rgba(146,112,68,.06);
 }
 @media (max-width: 640px) {
-  .home-shell { background-position: center, center, 50% center; }
+  .home-shell { background-position: center; }
 }
