@@ -33,6 +33,10 @@ Private membership platform for a small invited society. Built with Next.js 16, 
 4. Verify the invitation metadata `inner_circle_invitation_id` is retained by Supabase Auth for the configured invite template.
 5. Configure a production domain if desired; the Vercel generated domain is currently used by the Edge Function's redirect/CORS fallback.
 
+## First leader setup
+
+Use `supabase/bootstrap/leader-bootstrap.sql` for the controlled first-leader process. It temporarily allows only one exact email while the project has zero memberships, then promotes that Auth user and removes the allowlist. Do not make the first public registrant leader.
+
 ## Local setup
 
 1. Install Node.js 20.9+.
