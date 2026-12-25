@@ -6,32 +6,33 @@ export default function ProfilePage(){
  const [values,setValues]=useState({display_name:"",codename:"",bio:"",personality:"",quote:""});
  const [avatarPath,setAvatarPath]=useState("");const [avatarUrl,setAvatarUrl]=useState("");
  const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
- useEffect(()=>{const load=async()=>{const s=getSupabaseBrowserClient();const {data:{user}}=await s.auth.getUser();if(!user)return;const {data}=await s.from("profiles").select("display_name,codename,bio,personality,quote,avatar_path").eq("id",user.id).single();if(data){setValues({display_name:data.display_name??"",codename:data.codename??"",bio:data.bio??"",personality:data.personality??"",quote:data.quote??""});setAvatarPath(data.avatar_path??"");if(data.avatar_path){const {data:signed}=await s.storage.from("inner-circle-private").createSignedUrl(data.avatar_path,3600);setAvatarUrl(signed?.signedUrl??"");}}};void load();},[]);
+ useEffect(()=>{let cancelled=false;const load=async()=>{try{const s=getSupabaseBrowserClient();const {data:{user},error:authError}=await s.auth.getUser();if(authError)throw authError;if(!user)throw new Error("Your session has expired.");const {data,error}=await s.from("profiles").select("display_name,codename,bio,personality,quote,avatar_path").eq("id",user.id).single();if(error)throw error;if(!cancelled&&data){setValues({display_name:data.display_name??"",codename:data.codename??"",bio:data.bio??"",personality:data.personality??"",quote:data.quote??""});setAvatarPath(data.avatar_path??"");if(data.avatar_path){const {data:signed,error:signedError}=await s.storage.from("inner-circle-private").createSignedUrl(data.avatar_path,3600);if(signedError)throw signedError;if(!cancelled)setAvatarUrl(signed?.signedUrl??"");}}}catch(error){if(!cancelled)setMessage("Could not load your dossier: "+(error instanceof Error?error.message:"Unknown error"));}};void load();return()=>{cancelled=true;};},[]);
  const update=(key:keyof typeof values,value:string)=>setValues(v=>({...v,[key]:value}));
  async function save(){setBusy(true);setMessage("");const s=getSupabaseBrowserClient();const {data:{user}}=await s.auth.getUser();if(!user){setMessage("Session expired.");setBusy(false);return;}const {error}=await s.from("profiles").update({...values,codename:values.codename.trim()||null}).eq("id",user.id);setMessage(error?error.message:"Dossier updated.");setBusy(false);}
  async function uploadAvatar(file?:File){
   if(!file)return;
-  if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>5*1024*1024){
-   setMessage("Choose a PNG, JPG or WebP image under 5 MB.");return;
-  }
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>5*1024*1024){setMessage("Choose a PNG, JPG or WebP image under 5 MB.");return;}
   setBusy(true);setMessage("");
+  let uploadedPath="";
   try{
    const s=getSupabaseBrowserClient();
    const {data:{user},error:authError}=await s.auth.getUser();
    if(authError)throw authError;
    if(!user)throw new Error("Your session has expired. Sign in again.");
    const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";
-   const path=user.id+"/avatars/profile."+ext;
-   const {error:uploadError}=await s.storage.from("inner-circle-private").upload(path,file,{upsert:true,contentType:file.type,cacheControl:"3600"});
+   uploadedPath=user.id+"/avatars/"+crypto.randomUUID()+"."+ext;
+   const {error:uploadError}=await s.storage.from("inner-circle-private").upload(uploadedPath,file,{upsert:false,contentType:file.type,cacheControl:"0"});
    if(uploadError)throw uploadError;
-   const {error:updateError}=await s.from("profiles").update({avatar_path:path}).eq("id",user.id);
-   if(updateError)throw updateError;
-   const {data:signed,error:signedError}=await s.storage.from("inner-circle-private").createSignedUrl(path,3600);
+   const {data:signed,error:signedError}=await s.storage.from("inner-circle-private").createSignedUrl(uploadedPath,3600);
    if(signedError)throw signedError;
-   if(avatarPath&&avatarPath!==path)await s.storage.from("inner-circle-private").remove([avatarPath]);
-   setAvatarPath(path);setAvatarUrl(signed?.signedUrl??"");
-   setMessage("Portrait updated successfully.");
+   const {error:updateError}=await s.from("profiles").update({avatar_path:uploadedPath}).eq("id",user.id);
+   if(updateError)throw updateError;
+   const oldPath=avatarPath;
+   setAvatarPath(uploadedPath);setAvatarUrl(signed.signedUrl);setMessage("Portrait updated successfully.");
+   if(oldPath&&oldPath!==uploadedPath){const {error:removeError}=await s.storage.from("inner-circle-private").remove([oldPath]);if(removeError)console.warn("Old portrait cleanup failed",removeError.message);}
+   uploadedPath="";
   }catch(error){
+   if(uploadedPath){await getSupabaseBrowserClient().storage.from("inner-circle-private").remove([uploadedPath]);}
    const detail=error instanceof Error?error.message:"Unknown upload error";
    setMessage("Portrait upload failed: "+detail);
   }finally{setBusy(false);}
