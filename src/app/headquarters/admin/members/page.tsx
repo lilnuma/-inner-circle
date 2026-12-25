@@ -1,0 +1,11 @@
+"use client";
+import {useEffect,useState} from "react";
+import {callInnerCircleApi} from "@/lib/supabase/edge";
+type Member={user_id:string;role:string;status:string;joined_at:string;profiles:{display_name?:string;codename?:string}|null};
+export default function MembersAdmin(){
+ const [items,setItems]=useState<Member[]>([]);const [error,setError]=useState("");const [busy,setBusy]=useState("");
+ async function load(){try{const d=await callInnerCircleApi<{members:Member[]}>({action:"list_members"});setItems(d.members??[]);}catch(e){setError(e instanceof Error?e.message:"Unable to load members.");}}
+ useEffect(()=>{void load();},[]);
+ async function setStatus(user_id:string,status:"active"|"inactive"){if(status==="inactive"&&!confirm("Deactivate this member? They immediately lose access, but their history is retained."))return;setBusy(user_id);setError("");try{await callInnerCircleApi({action:"set_membership_status",user_id,status});await load();}catch(e){setError(e instanceof Error?e.message:"Membership update failed.");}finally{setBusy("");}}
+ return <section><h2 className="font-decorative text-2xl text-[#d5c8b4]">Membership register</h2>{error&&<p className="mt-4 text-sm text-[#e7aab0]">{error}</p>}<div className="mt-5 space-y-3">{items.map(m=>{const p=Array.isArray(m.profiles)?m.profiles[0]:m.profiles;return <article key={m.user_id} className="flex flex-wrap items-center justify-between gap-4 border border-[#765238]/30 bg-[#0b0809]/80 p-5"><div><p className="font-decorative text-xl text-[#e0d2bd]">{p?.display_name??"Member"}</p><p className="mt-1 text-xs text-[#928477]">{p?.codename??"No codename"} · {m.role.toUpperCase()} · {m.status.toUpperCase()}</p></div>{m.role!=="leader"&&<button disabled={!!busy} onClick={()=>void setStatus(m.user_id,m.status==="active"?"inactive":"active")} className="secondary-cta px-4 py-2 font-cinzel text-[9px] tracking-[.12em]">{busy===m.user_id?"SAVING":m.status==="active"?"DEACTIVATE":"REACTIVATE"}</button>}</article>})}</div></section>;
+}
