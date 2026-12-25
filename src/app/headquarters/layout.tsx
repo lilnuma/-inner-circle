@@ -7,6 +7,7 @@ export default async function HeadquartersLayout({children}:{children:React.Reac
   const supabase=await createSupabaseServerClient();
   const {data:{user}}=await supabase.auth.getUser();
   if(!user) redirect("/login");
+  if(user.user_metadata?.must_change_password) redirect("/set-password");
   const {data:membership}=await supabase.from("memberships").select("role,status").eq("user_id",user.id).maybeSingle();
   if(!membership||membership.status!=="active") redirect("/login?inactive=1");
   const links=[{href:"/headquarters/home",label:"Home",icon:Shield},{href:"/headquarters/members",label:"Members",icon:Users},{href:"/headquarters/chat",label:"Common room",icon:MessageSquare},{href:"/headquarters/archives",label:"Archives",icon:BookOpen},{href:"/headquarters/announcements",label:"Announcements",icon:Megaphone},{href:"/headquarters/profile",label:"Your dossier",icon:UserRound}];
