@@ -18,7 +18,8 @@ export default function LoginPage() {
         password:String(form.get("password")??"")
       });
       if(authError) throw new Error("Email or password is incorrect, or the account is not yet active.");
-      window.location.assign("/headquarters/home");
+      const {data:{user}}=await supabase.auth.getUser();
+      window.location.assign(user?.user_metadata?.must_change_password?"/set-password":"/headquarters/home");
     }catch(e){setError(e instanceof Error?e.message:"Unable to sign in.");}
     finally{setBusy(false);}
   }
