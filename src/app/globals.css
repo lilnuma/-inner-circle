@@ -118,17 +118,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .home-shell::after {
   content: "";
   position: absolute;
-  z-index: -2;
+  z-index: 0;
   inset: -22px;
   pointer-events: none;
   background-image:
     linear-gradient(180deg, rgba(5,3,3,.48), rgba(5,3,3,.58) 42%, rgba(5,3,3,.86)),
     linear-gradient(90deg, rgba(5,3,3,.55), transparent 32%, transparent 68%, rgba(5,3,3,.55)),
-    url("https://images.unsplash.com/photo-1507491910083-29fad9a7778e?auto=format&fit=crop&w=2400&q=85");
+    url("https://media.spectrummagazine.org/app/uploads/2018/08/church-marc-olivier-jodoin-406228-unsplash.jpg");
   background-position: center, center, center 44%;
   background-size: cover;
   filter: blur(5px) saturate(.78);
-  opacity: .72;
+  opacity: .82;
   transform: scale(1.035);
 }
 .home-shell .hero-architecture {
@@ -139,8 +139,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   background:
     linear-gradient(180deg, rgba(5,3,3,.26), rgba(5,3,3,.58)),
     url("https://images.unsplash.com/photo-1519677053485-abaa6744a08c?auto=format&fit=crop&w=1800&q=80") center 48% / cover;
-  opacity: .20;
-  filter: blur(2px) saturate(.65);
+  opacity: .32;
+  filter: blur(2px) saturate(.72);
   mask-image: radial-gradient(ellipse at center, #000 26%, transparent 74%);
 }
 .home-shell .hero-architecture::before,
