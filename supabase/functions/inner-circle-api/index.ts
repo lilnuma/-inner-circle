@@ -150,7 +150,7 @@ Deno.serve(async (req:Request) => {
      redirectTo:siteUrl+"/invite/accept",
      data:{display_name:invitation.applications?.full_name??"Member",inner_circle_invitation_id:id}
    });
-   if(error) { await admin.from("invitations").update({status:"delivery_failed"}).eq("id",id); return json({error:"Invitation could not be sent. It remains retryable."},503); }
+   if(error) { await admin.from("invitations").update({status:"delivery_failed"}).eq("id",id); console.error("retry_invitation delivery error:",error.message); return json({ok:true,delivery:"failed",message:"Invitation delivery failed. The invitation remains retryable.",provider_error:error.message}); }
    await admin.from("invitations").update({status:"pending",auth_invitation_id:data.user.id,expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).eq("id",id);
    return json({ok:true,delivery:"sent"});
  }
