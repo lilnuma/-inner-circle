@@ -105,7 +105,7 @@ Deno.serve(async (req:Request) => {
      if(error) return json({error:"Accepted, but invitation record could not be created. Retry from invitations."},500);
      invitation=created;
    }
-   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-amber.vercel.app";
+   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-git-build-foundation-lilnumas-projects.vercel.app";
    if(!siteUrl) return json({error:"Accepted, but invitation email is not configured yet."},503);
    const {data:inviteData,error:inviteError}=await admin.auth.admin.inviteUserByEmail(application.email,{
      redirectTo:siteUrl+"/invite/accept",
@@ -128,7 +128,7 @@ Deno.serve(async (req:Request) => {
    if(existing) return json({error:"An invitation for this address is already pending or needs retry."},409);
    const {data:invitation,error:createError}=await admin.from("invitations").insert({email,invited_by:user.id,status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).select().single();
    if(createError||!invitation) return json({error:"Could not create invitation record"},500);
-   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-amber.vercel.app";
+   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-git-build-foundation-lilnumas-projects.vercel.app";
    const {data,error}=await admin.auth.admin.inviteUserByEmail(email,{redirectTo:siteUrl+"/invite/accept",data:{display_name,inner_circle_invitation_id:invitation.id}});
    if(error) {
      await admin.from("invitations").update({status:"delivery_failed"}).eq("id",invitation.id);
@@ -143,7 +143,7 @@ Deno.serve(async (req:Request) => {
    const id=String(body.invitation_id??"");
    const {data:invitation}=await admin.from("invitations").select("*,applications(full_name)").eq("id",id).maybeSingle();
    if(!invitation||!["delivery_failed","pending"].includes(invitation.status)) return json({error:"Invitation cannot be retried"},404);
-   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-amber.vercel.app";
+   const siteUrl=Deno.env.get("SITE_URL") ?? "https://inner-circle-git-build-foundation-lilnumas-projects.vercel.app";
    if(!siteUrl) return json({error:"Site URL is not configured"},503);
    await admin.from("invitations").update({status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).eq("id",id);
    const {data,error}=await admin.auth.admin.inviteUserByEmail(invitation.email,{
