@@ -50,6 +50,13 @@ drop policy if exists applications_leader_review on public.applications;
 create policy applications_leader_review on public.applications for update to authenticated
  using((select app_private.is_leader())) with check((select app_private.is_leader()));
 
+-- A single exact-email allowlist supports controlled first-leader provisioning only.
+create table if not exists app_private.leader_bootstrap_allowlist (
+ email text primary key,
+ expires_at timestamptz not null
+);
+revoke all on app_private.leader_bootstrap_allowlist from public,anon,authenticated,service_role;
+
 -- All account creation must be tied to a live, matching invitation.
 create or replace function app_private.require_valid_invitation()
 returns trigger language plpgsql security definer set search_path=''
@@ -57,14 +64,18 @@ as $$
 declare invitation_id text;
 begin
  invitation_id:=new.raw_user_meta_data->>'inner_circle_invitation_id';
- if invitation_id is null or not exists(
+ if invitation_id is not null and exists(
   select 1 from public.invitations i
   where i.id::text=invitation_id and lower(i.email)=lower(new.email)
    and i.status='pending' and i.expires_at>now()
  ) then
-  raise exception 'Registration is invitation-only';
+  return new;
  end if;
- return new;
+ if not exists(select 1 from public.memberships)
+   and exists(select 1 from app_private.leader_bootstrap_allowlist b where b.email=lower(new.email) and b.expires_at>now()) then
+  return new;
+ end if;
+ raise exception 'Registration is invitation-only';
 end;
 $$;
 revoke all on function app_private.require_valid_invitation() from public,anon,authenticated;
