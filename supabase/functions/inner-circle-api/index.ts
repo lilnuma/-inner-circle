@@ -31,6 +31,33 @@ async function leaderFrom(req:Request) {
  if (!membership || membership.status!=="active" || membership.role!=="leader") return null;
  return user;
 }
+
+function temporaryPassword(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";const bytes=crypto.getRandomValues(new Uint8Array(24));return Array.from(bytes,b=>alphabet[b%alphabet.length]).join("")+"aA7!";}
+async function deliverMemberCredentials(email:string,displayName:string,invitationId:string,existingAuthId?:string|null){
+ const siteUrl=(Deno.env.get("SITE_URL")??"https://inner-circle-git-build-foundation-lilnumas-projects.vercel.app").replace(/\/$/,"");
+ const apiKey=Deno.env.get("RESEND_API_KEY");const from=Deno.env.get("RESEND_FROM_EMAIL");
+ if(!apiKey||!from) return {ok:false as const,error:"Email service is not configured. Check RESEND_API_KEY and RESEND_FROM_EMAIL in Supabase secrets."};
+ const password=temporaryPassword();
+ let authUser:any=null;
+ if(existingAuthId){const {data,error}=await admin.auth.admin.updateUserById(existingAuthId,{password,email_confirm:true,user_metadata:{display_name:displayName,must_change_password:true,inner_circle_invitation_id:invitationId}});if(error)return {ok:false as const,error:error.message};authUser=data.user;}
+ else {
+  const {data,error}=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{display_name:displayName,must_change_password:true,inner_circle_invitation_id:invitationId}});
+  if(error){
+   // Recover accounts created by the previous invitation flow so retries do not create duplicates.
+   const {data:list}=await admin.auth.admin.listUsers({page:1,perPage:1000});
+   const existing=list?.users?.find((u:any)=>u.email?.toLowerCase()===email.toLowerCase());
+   if(!existing)return {ok:false as const,error:error.message};
+   const {data:updated,error:updateError}=await admin.auth.admin.updateUserById(existing.id,{password,email_confirm:true,user_metadata:{...existing.user_metadata,display_name:displayName,must_change_password:true,inner_circle_invitation_id:invitationId}});
+   if(updateError)return {ok:false as const,error:updateError.message};authUser=updated.user;
+  }else authUser=data.user;
+ }
+ const html=`<!doctype html><html><body style="margin:0;background:#080506;color:#e7d8c4;font-family:Georgia,serif;padding:36px"><div style="max-width:560px;margin:auto;border:1px solid #79533b;padding:36px;background:#10090c"><p style="color:#c4a77b;letter-spacing:4px;font-size:11px">THE INNER CIRCLE</p><h1 style="font-size:34px;font-weight:normal">Your place awaits.</h1><p>Welcome, ${displayName.replace(/[&<>"]/g,(c:string)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]!))}. Your membership has been approved.</p><p><a href="${siteUrl}/login" style="display:inline-block;background:#741326;color:#fff;padding:14px 22px;text-decoration:none">ENTER THE CIRCLE</a></p><p style="color:#c4a77b">LOGIN DETAILS</p><p>Email: <strong>${email}</strong></p><p>Temporary password: <strong style="font-size:18px;letter-spacing:1px">${password}</strong></p><p style="color:#b5a495;font-size:13px">For your security, you must choose a new password immediately after your first login. This temporary password should not be shared.</p></div></body></html>`;
+ const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from,to:[email],subject:"Welcome to The Inner Circle — your access details",html})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)return {ok:false as const,error:String(result?.message??result?.name??("Resend returned HTTP "+response.status))};
+ return {ok:true as const,userId:authUser.id};
+}
+
 Deno.serve(async (req:Request) => {
  if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
  if(req.method!=="POST") return json({error:"Method not allowed"},405);
@@ -105,19 +132,14 @@ Deno.serve(async (req:Request) => {
      if(error) return json({error:"Accepted, but invitation record could not be created. Retry from invitations."},500);
      invitation=created;
    }
-   const siteUrl="https://inner-circle-git-build-foundation-lilnumas-projects.vercel.app";
-
-   const {data:inviteData,error:inviteError}=await admin.auth.admin.inviteUserByEmail(application.email,{
-     redirectTo:siteUrl+"/invite/accept",
-     data:{display_name:application.full_name,inner_circle_invitation_id:invitation.id}
-   });
-   if(inviteError) {
+   const delivery=await deliverMemberCredentials(application.email,application.full_name,invitation.id,invitation.auth_invitation_id);
+   if(!delivery.ok){
      await admin.from("invitations").update({status:"delivery_failed"}).eq("id",invitation.id);
-     await audit(user.id,"invitation.delivery_failed","invitation",invitation.id,{message:inviteError.message});
-     return json({ok:true,delivery:"failed",message:"The decision is saved. Invitation delivery failed and can be retried."});
+     await audit(user.id,"invitation.delivery_failed","invitation",invitation.id,{message:delivery.error});
+     return json({ok:true,delivery:"failed",message:"The decision is saved, but the login email could not be sent: "+delivery.error});
    }
-   await admin.from("invitations").update({status:"pending",auth_invitation_id:inviteData.user.id}).eq("id",invitation.id);
-   await audit(user.id,"application.accepted","application",id,{invitation_id:invitation.id});
+   await admin.from("invitations").update({status:"pending",auth_invitation_id:delivery.userId,expires_at:new Date(Date.now()+24*60*60*1000).toISOString()}).eq("id",invitation.id);
+   await audit(user.id,"application.accepted","application",id,{invitation_id:invitation.id,delivery:"resend"});
    return json({ok:true,delivery:"sent"});
  }
  if(action==="create_invitation") {
@@ -143,15 +165,10 @@ Deno.serve(async (req:Request) => {
    const id=String(body.invitation_id??"");
    const {data:invitation}=await admin.from("invitations").select("*,applications(full_name)").eq("id",id).maybeSingle();
    if(!invitation||!["delivery_failed","pending"].includes(invitation.status)) return json({error:"Invitation cannot be retried"},404);
-   const siteUrl="https://inner-circle-git-build-foundation-lilnumas-projects.vercel.app";
-
-   await admin.from("invitations").update({status:"pending",expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).eq("id",id);
-   const {data,error}=await admin.auth.admin.inviteUserByEmail(invitation.email,{
-     redirectTo:siteUrl+"/invite/accept",
-     data:{display_name:invitation.applications?.full_name??"Member",inner_circle_invitation_id:id}
-   });
-   if(error) { await admin.from("invitations").update({status:"delivery_failed"}).eq("id",id); console.error("retry_invitation delivery error:",error.message); return json({ok:true,delivery:"failed",message:"Invitation delivery failed. The invitation remains retryable.",provider_error:error.message}); }
-   await admin.from("invitations").update({status:"pending",auth_invitation_id:data.user.id,expires_at:new Date(Date.now()+72*60*60*1000).toISOString()}).eq("id",id);
+   const {data:app}=invitation.application_id?await admin.from("applications").select("full_name").eq("id",invitation.application_id).maybeSingle():{data:null};
+   const delivery=await deliverMemberCredentials(invitation.email,invitation.applications?.full_name??app?.full_name??"Member",id,invitation.auth_invitation_id);
+   if(!delivery.ok){await admin.from("invitations").update({status:"delivery_failed"}).eq("id",id);return json({ok:true,delivery:"failed",message:"Invitation email could not be sent: "+delivery.error});}
+   await admin.from("invitations").update({status:"pending",auth_invitation_id:delivery.userId,expires_at:new Date(Date.now()+24*60*60*1000).toISOString()}).eq("id",id);
    return json({ok:true,delivery:"sent"});
  }
  if(action==="list_invitations") {
