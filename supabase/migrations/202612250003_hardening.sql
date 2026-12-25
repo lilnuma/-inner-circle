@@ -12,33 +12,35 @@ begin
  end if;
 end $$;
 
--- Rate-limit public proposal submissions. Only the Edge Function service role can call this.
-create table if not exists app_private.application_rate_limits (
+-- Rate-limit public proposal submissions. Only service_role can access this table/function.
+create table if not exists public.application_rate_limits (
  fingerprint text primary key,
  window_started_at timestamptz not null,
  attempts integer not null default 0,
  updated_at timestamptz not null default now()
 );
-revoke all on app_private.application_rate_limits from public,anon,authenticated;
-grant usage on schema app_private to service_role;
+alter table public.application_rate_limits enable row level security;
+revoke all on public.application_rate_limits from public,anon,authenticated;
+grant all on public.application_rate_limits to service_role;
 
-create or replace function app_private.consume_application_rate_limit(p_fingerprint text)
-returns boolean language plpgsql security definer set search_path=''
+create or replace function public.consume_application_rate_limit(p_fingerprint text)
+returns boolean language plpgsql set search_path=''
 as $$
-declare current_row app_private.application_rate_limits%rowtype;
+declare current_row public.application_rate_limits%rowtype;
 begin
- insert into app_private.application_rate_limits(fingerprint,window_started_at,attempts)
+ insert into public.application_rate_limits(fingerprint,window_started_at,attempts)
  values(p_fingerprint,now(),1)
  on conflict(fingerprint) do update
- set attempts=case when app_private.application_rate_limits.window_started_at < now()-interval '1 hour' then 1 else app_private.application_rate_limits.attempts+1 end,
-     window_started_at=case when app_private.application_rate_limits.window_started_at < now()-interval '1 hour' then now() else app_private.application_rate_limits.window_started_at end,
+ set attempts=case when public.application_rate_limits.window_started_at < now()-interval '1 hour' then 1 else public.application_rate_limits.attempts+1 end,
+     window_started_at=case when public.application_rate_limits.window_started_at < now()-interval '1 hour' then now() else public.application_rate_limits.window_started_at end,
      updated_at=now()
  returning * into current_row;
  return current_row.attempts<=5;
 end;
 $$;
-revoke all on function app_private.consume_application_rate_limit(text) from public,anon,authenticated;
-grant execute on function app_private.consume_application_rate_limit(text) to service_role;
+revoke all on function public.consume_application_rate_limit(text) from public,anon,authenticated;
+grant execute on function public.consume_application_rate_limit(text) to service_role;
+grant insert on public.admin_audit_log to service_role;
 
 -- Public application inserts and client-side application review are disabled.
 revoke insert on public.applications from anon,authenticated;
@@ -70,22 +72,4 @@ drop trigger if exists inner_circle_invitation_only on auth.users;
 create trigger inner_circle_invitation_only before insert on auth.users
  for each row execute function app_private.require_valid_invitation();
 
-create or replace function app_private.record_audit(
- p_actor uuid,p_action text,p_target_type text,p_target_id text,p_metadata jsonb default '{}'::jsonb
-) returns void language plpgsql security definer set search_path=''
-as $$
-begin
- insert into public.admin_audit_log(actor_id,action,target_type,target_id,metadata)
- values(p_actor,left(p_action,100),left(p_target_type,80),p_target_id,coalesce(p_metadata,'{}'::jsonb));
-end;
-$$;
-revoke all on function app_private.record_audit(uuid,text,text,text,jsonb) from public,anon,authenticated;
-grant execute on function app_private.record_audit(uuid,text,text,text,jsonb) to service_role;
 
-create index if not exists announcements_created_by_idx on public.announcements(created_by);
-create index if not exists applications_reviewed_by_idx on public.applications(reviewed_by);
-create index if not exists attachments_uploaded_by_idx on public.attachments(uploaded_by);
-create index if not exists invitations_invited_by_idx on public.invitations(invited_by);
-create index if not exists messages_sender_id_idx on public.messages(sender_id);
-
-commit;
