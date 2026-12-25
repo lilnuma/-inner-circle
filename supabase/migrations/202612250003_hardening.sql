@@ -82,4 +82,10 @@ $$;
 revoke all on function app_private.record_audit(uuid,text,text,text,jsonb) from public,anon,authenticated;
 grant execute on function app_private.record_audit(uuid,text,text,text,jsonb) to service_role;
 
+create index if not exists announcements_created_by_idx on public.announcements(created_by);
+create index if not exists applications_reviewed_by_idx on public.applications(reviewed_by);
+create index if not exists attachments_uploaded_by_idx on public.attachments(uploaded_by);
+create index if not exists invitations_invited_by_idx on public.invitations(invited_by);
+create index if not exists messages_sender_id_idx on public.messages(sender_id);
+
 commit;
