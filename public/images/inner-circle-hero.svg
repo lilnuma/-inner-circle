@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" role="img" aria-label="The Inner Circle gothic crimson cathedral">
+<defs>
+ <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#080405"/><stop offset=".55" stop-color="#21070d"/><stop offset="1" stop-color="#030203"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#a5162b" stop-opacity=".7"/><stop offset=".48" stop-color="#5b0917" stop-opacity=".3"/><stop offset="1" stop-color="#050303" stop-opacity="0"/></radialGradient>
+ <linearGradient id="glass" x2="0" y2="1"><stop stop-color="#ed263f"/><stop offset=".5" stop-color="#760b1d"/><stop offset="1" stop-color="#16050a"/></linearGradient>
+ <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#d2ae70"/><stop offset="1" stop-color="#694521"/></linearGradient>
+ <filter id="blur"><feGaussianBlur stdDeviation="32"/></filter>
+ <pattern id="stone" width="180" height="110" patternUnits="userSpaceOnUse"><path d="M0 0H180M0 55H180M90 0V55M0 55V110" fill="none" stroke="#9a5260" stroke-opacity=".1" stroke-width="2"/></pattern>
+ <g id="window"><path d="M0 260V100Q0 0 120 0Q240 0 240 100V260Z" fill="#10070a" stroke="url(#gold)" stroke-width="5"/><path d="M14 252V103Q14 16 120 16Q226 16 226 103V252Z" fill="url(#glass)" opacity=".88"/><path d="M120 16V252M14 130H226M56 34L120 130L184 34M56 252L120 130L184 252" fill="none" stroke="#d49a68" stroke-opacity=".65" stroke-width="4"/><circle cx="120" cy="82" r="26" fill="none" stroke="#f1bd83" stroke-width="3"/></g>
+ <g id="pillar"><path d="M0 0H110L94 48V510H16V48Z" fill="#100b0c" stroke="#755039" stroke-width="3"/><path d="M10 0H100M8 52H102M8 500H102" stroke="#b58a56" stroke-width="5"/><path d="M28 58V490M82 58V490" stroke="#54212a" stroke-width="5"/></g>
+</defs>
+<rect width="1920" height="1080" fill="url(#bg)"/><ellipse cx="960" cy="470" rx="720" ry="520" fill="url(#glow)" filter="url(#blur)"/>
+<path d="M0 0H1920V1080H0Z" fill="url(#stone)" opacity=".5"/>
+<!-- vaulted ceiling -->
+<path d="M0 0H1920L1460 180L960 70L460 180Z" fill="#080506" stroke="#4c1a23" stroke-width="5"/>
+<path d="M0 0L460 180L720 0M1920 0L1460 180L1200 0M460 180L960 70L1460 180" fill="none" stroke="#7c3a42" stroke-opacity=".42" stroke-width="7"/>
+<path d="M460 180Q960 -130 1460 180M220 0Q960 360 1700 0" fill="none" stroke="#3d1720" stroke-width="12"/>
+<!-- distant apse -->
+<path d="M560 720V420Q560 160 960 130Q1360 160 1360 420V720Z" fill="#090506" stroke="#6b3038" stroke-width="8"/>
+<path d="M650 720V430Q650 235 960 205Q1270 235 1270 430V720Z" fill="#16070c" stroke="#8c5d43" stroke-width="4"/>
+<use href="#window" x="840" y="270" width="240" height="260"/>
+<path d="M560 720Q960 540 1360 720" fill="none" stroke="#a5162b" stroke-opacity=".45" stroke-width="8"/>
+<!-- side windows -->
+<use href="#window" x="250" y="230" transform="translate(250 230) scale(.8) translate(-250 -230)" opacity=".72"/>
+<use href="#window" x="1430" y="230" transform="translate(1430 230) scale(.8) translate(-1430 -230)" opacity=".72"/>
+<!-- columns -->
+<use href="#pillar" x="120" y="300"/><use href="#pillar" x="360" y="220"/><use href="#pillar" x="1450" y="220"/><use href="#pillar" x="1690" y="300"/>
+<!-- floor and aisle -->
+<path d="M0 760L560 650H1360L1920 760V1080H0Z" fill="#080506"/>
+<path d="M960 690L1280 1080H640Z" fill="#3a0711" opacity=".55"/>
+<path d="M960 690L1280 1080M960 690L640 1080" stroke="url(#gold)" stroke-opacity=".65" stroke-width="5"/>
+<path d="M0 830H1920M0 940H1920M0 1030H1920" stroke="#8b5a3a" stroke-opacity=".22" stroke-width="3"/>
+<path d="M0 760L560 650M1920 760L1360 650" stroke="#a5162b" stroke-opacity=".45" stroke-width="5"/>
+<!-- gold altar and candles -->
+<path d="M790 700H1130L1090 650H830Z" fill="#170a0b" stroke="url(#gold)" stroke-width="5"/>
+<path d="M850 650V610H1070V650" fill="#260b12" stroke="#b68a55" stroke-width="4"/>
+<g fill="#f2c58a"><path d="M730 620h14v-75h-14zM1176 620h14v-75h-14zM470 650h12v-58h-12zM1438 650h12v-58h-12z"/></g>
+<g fill="#d92c3e" filter="url(#blur)"><ellipse cx="737" cy="535" rx="25" ry="34"/><ellipse cx="1183" cy="535" rx="25" ry="34"/><ellipse cx="476" cy="585" rx="20" ry="28"/><ellipse cx="1444" cy="585" rx="20" ry="28"/></g>
+<!-- heraldic banners -->
+<path d="M80 80H310V420L195 500L80 420Z" fill="#3d0711" stroke="url(#gold)" stroke-width="5"/><path d="M161 140L195 115L229 140V240Q195 280 161 240Z" fill="none" stroke="#b88b54" stroke-width="5"/>
+<path d="M1610 80H1840V420L1725 500L1610 420Z" fill="#3d0711" stroke="url(#gold)" stroke-width="5"/><path d="M1691 140L1725 115L1759 140V240Q1725 280 1691 240Z" fill="none" stroke="#b88b54" stroke-width="5"/>
+<rect width="1920" height="1080" fill="#030203" opacity=".22"/>
+</svg>
