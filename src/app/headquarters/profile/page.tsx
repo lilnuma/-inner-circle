@@ -1,0 +1,13 @@
+"use client";
+import { useEffect,useState } from "react";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+export default function ProfilePage(){
+ const [values,setValues]=useState({display_name:"",codename:"",bio:"",personality:"",quote:""});
+ const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
+ useEffect(()=>{const load=async()=>{const s=getSupabaseBrowserClient();const {data:{user}}=await s.auth.getUser();if(!user)return;const {data}=await s.from("profiles").select("display_name,codename,bio,personality,quote").eq("id",user.id).single();if(data)setValues({display_name:data.display_name??"",codename:data.codename??"",bio:data.bio??"",personality:data.personality??"",quote:data.quote??""});};void load();},[]);
+ const update=(key:keyof typeof values,value:string)=>setValues(v=>({...v,[key]:value}));
+ async function save(){setBusy(true);setMessage("");const s=getSupabaseBrowserClient();const {data:{user}}=await s.auth.getUser();if(!user){setMessage("Session expired.");setBusy(false);return;}const {error}=await s.from("profiles").update(values).eq("id",user.id);setMessage(error?error.message:"Dossier updated.");setBusy(false);}
+ const field=(key:keyof typeof values,label:string,multi=false)=><label className="block"><span className="font-cinzel text-[9px] tracking-[.18em] text-[#b79c7d]">{label}</span>{multi?<textarea className="mt-2 min-h-28 w-full border border-[#68404a]/50 bg-[#100b0d] p-3 text-[#e0d2bd]" value={values[key]} onChange={e=>update(key,e.target.value)}/>:<input className="mt-2 w-full border border-[#68404a]/50 bg-[#100b0d] p-3 text-[#e0d2bd]" value={values[key]} onChange={e=>update(key,e.target.value)}/>}</label>;
+ return <main className="mx-auto max-w-2xl px-5 py-12"><p className="eyebrow">Your dossier</p><h1 className="font-blackletter mt-3 text-6xl text-[#e0d2bd]">Your record.</h1><div className="mt-8 space-y-5 border border-[#765238]/30 bg-[#0b0809]/80 p-7">{field("display_name","DISPLAY NAME")}{field("codename","CODENAME")}{field("bio","BIOGRAPHY",true)}{field("personality","PERSONALITY",true)}{field("quote","PERSONAL QUOTE",true)}{message&&<p className="text-sm text-[#c5a77a]">{message}</p>}<button onClick={save} disabled={busy} className="primary-cta font-cinzel min-h-11 w-full text-[10px] tracking-[.2em]">{busy?"SAVING":"SAVE DOSSIER"}</button><p className="text-xs text-[#76675d]">Your role, membership status and account identity cannot be changed here.</p></div></main>;
+}
