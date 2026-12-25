@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll: () => request.cookies.getAll(),
-      setAll: (cookiesToSet) => cookiesToSet.forEach(({ name, value, options }) => {
+      setAll: (cookiesToSet: { name: string; value: string; options?: any }[]) => cookiesToSet.forEach(({ name, value, options }) => {
         response.cookies.set(name, value, options);
       })
     }
